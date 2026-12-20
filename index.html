@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#091225"><meta name="description" content="آکادمی تِرا؛ یادگیری بازی‌محور علوم تجربی پایه نهم">
+  <title>آکادمی تِرا | ماجراجویی علمی پایه نهم</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="space-bg"><span class="orb orb-a"></span><span class="orb orb-b"></span><span class="stars"></span></div>
+<header class="topbar">
+  <a class="brand" href="#" data-view="home"><span class="brand-mark">✦</span><span>آکادمی <b>تِرا</b><small>ماموریت تو، کشف جهان</small></span></a>
+  <nav class="desktop-nav"><button data-view="home" class="nav-link active">خانه</button><button data-view="chapters" class="nav-link">فصل‌ها</button><button data-view="games" class="nav-link">بازی‌ها</button><button data-view="lab" class="nav-link">آزمایشگاه</button><button data-view="assistant" class="nav-link">دستیار تِرا</button></nav>
+  <div class="top-actions"><button id="soundToggle" class="icon-btn" title="صدا">♫</button><button id="themeToggle" class="icon-btn" title="تغییر پوسته">☼</button><button class="profile-chip" data-view="profile"><span class="avatar">🚀</span><span id="topLevel">سطح ۱</span></button><button class="mobile-menu" id="mobileMenu">☰</button></div>
+</header>
+<main id="app" class="shell">
+  <section class="hero" id="homeHero">
+    <div class="hero-copy"><div class="eyebrow"><span class="pulse"></span> مرکز فرماندهی یادگیری</div><h1>جهان را کشف کن؛<br><em>دانشمندِ تِرا</em> شو.</h1><p>۱۵ فصل علوم نهم، آزمایش‌های تعاملی و ۲۰ مأموریت بازی‌محور در یک سفر علمی.</p><div class="hero-buttons"><button class="btn primary" data-view="chapters">شروع ماجراجویی <span>←</span></button><button class="btn ghost" data-view="games">رفتن به بازی‌ها</button></div><div class="hero-meta"><span>✦ یادگیری با مأموریت</span><span>◈ ذخیرهٔ خودکار پیشرفت</span><span>⌁ قابل استفاده آفلاین</span></div></div>
+    <div class="planet-scene"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="planet"><div class="planet-ring"></div><span>تِرا</span></div><div class="moon">●</div><div class="floating-card card-xp"><small>امتیاز تجربه</small><b id="heroXp">۰ XP</b></div><div class="floating-card card-streak"><small>زنجیرهٔ فعالیت</small><b id="heroStreak">۰ روز 🔥</b></div></div>
+  </section>
+  <section class="stats-grid" id="statsGrid"></section>
+  <section class="section-head"><div><div class="eyebrow">نقشهٔ مأموریت‌ها</div><h2>از کجا شروع می‌کنی؟</h2></div><button class="text-btn" data-view="chapters">همهٔ فصل‌ها ←</button></section>
+  <section id="featuredChapters" class="chapter-grid"></section>
+  <section class="section-head"><div><div class="eyebrow">تمرین با بازی</div><h2>مأموریت‌های منتخب</h2></div><button class="text-btn" data-view="games">همهٔ بازی‌ها ←</button></section>
+  <section id="featuredGames" class="game-grid"></section>
+</main>
+<footer><span>✦ آکادمی تِرا</span><span>یادگیری، کنجکاوی، کشف</span><span>نسخهٔ آموزشی آفلاین‌محور</span></footer>
+<div id="modalRoot"></div>
+<script src="/script.js" defer></script>
+</body></html>
