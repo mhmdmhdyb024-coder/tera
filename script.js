@@ -1,56 +1,75 @@
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const stateKey="terra-academy-v1";
-const defaults={xp:0,coins:0,level:1,streak:0,lastVisit:"",completed:{},stage:{},badges:[],gamesPlayed:0,correct:0,wrong:0,theme:"dark",sound:false,history:[]};
-let state={...defaults,...JSON.parse(localStorage.getItem(stateKey)||"{}")};
-let chapters=[],games=[],currentChapter=null,quizIndex=0,quizScore=0,quizItems=[],gameIndex=0,gameScore=0,activeGame=null;
-const fa=n=>new Intl.NumberFormat("fa-IR").format(n);
-function save(){state.level=Math.floor(state.xp/250)+1;localStorage.setItem(stateKey,JSON.stringify(state));updateStats()}
-function updateStats(){
- $("#topLevel").textContent=`سطح ${fa(state.level)}`;$("#heroXp").textContent=`${fa(state.xp)} XP`;$("#heroStreak").textContent=`${fa(state.streak)} روز 🔥`;
- const stats=[["✦","امتیاز تجربه",fa(state.xp)],["◈","سکه‌های تِرا",fa(state.coins)],["🏅","نشان‌ها",fa(state.badges.length)],["🔥","زنجیرهٔ فعالیت",`${fa(state.streak)} روز`]];
- $("#statsGrid").innerHTML=stats.map(x=>`<div class="stat-card"><div class="stat-icon">${x[0]}</div><div><small>${x[1]}</small><b>${x[2]}</b></div></div>`).join("");
+
+async function init() {
+  try {
+    const [chaptersResponse, gamesResponse] = await Promise.all([
+      fetch("/chapters.json", { cache: "no-store" }),
+      fetch("/games.json", { cache: "no-store" })
+    ]);
+
+    if (!chaptersResponse.ok) {
+      throw new Error("فایل فصل‌ها بارگذاری نشد.");
+    }
+
+    if (!gamesResponse.ok) {
+      throw new Error("فایل بازی‌ها بارگذاری نشد.");
+    }
+
+    chapters = await chaptersResponse.json();
+    games = await gamesResponse.json();
+
+    if (!Array.isArray(chapters) || chapters.length === 0) {
+      throw new Error("اطلاعات فصل‌ها معتبر نیست.");
+    }
+
+    if (!Array.isArray(games) || games.length === 0) {
+      throw new Error("اطلاعات بازی‌ها معتبر نیست.");
+    }
+
+  } catch (error) {
+    console.error("Terra content loading error:", error);
+
+    chapters = [];
+    games = [];
+
+    $("#app").innerHTML = `
+      <div class="empty">
+        <h2>بارگذاری اطلاعات با مشکل روبه‌رو شد</h2>
+        <p>${escapeHtml(error.message)}</p>
+        <button class="btn primary" onclick="location.reload()">
+          تلاش دوباره
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  if (state.theme === "light") {
+    document.body.classList.add("light");
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (state.lastVisit !== today) {
+    const yesterday = new Date(
+      Date.now() - 86400000
+    ).toISOString().slice(0, 10);
+
+    state.streak =
+      state.lastVisit === yesterday
+        ? state.streak + 1
+        : 1;
+
+    state.lastVisit = today;
+    save();
+  }
+
+  $("#app").innerHTML = homeMarkup;
+  bindHome();
+
+  console.log("Terra Academy loaded successfully:", {
+    chapters: chapters.length,
+    games: games.length
+  });
 }
-function award(xp=25,coins=5,badge){state.xp+=xp;state.coins+=coins;if(badge&&!state.badges.includes(badge))state.badges.push(badge);save();toast(`+${fa(xp)} XP و +${fa(coins)} سکه دریافت کردی!`)}
-function toast(msg){let t=document.createElement("div");t.textContent=msg;t.style.cssText="position:fixed;bottom:22px;left:22px;z-index:50;background:#162b49;color:#fff;padding:13px 18px;border:1px solid #5ee7df66;border-radius:12px;box-shadow:0 10px 30px #0005;font-size:12px";document.body.append(t);setTimeout(()=>t.remove(),2600)}
-function icon(i){return ["⚛️","🧪","🌱","🏃","💪","🌋","🦴","💧","⚙️","🪐","🦋","🌿","🐚","🦎","🌳"][i%15]}
-function chapterCard(c){let pct=state.completed[c.id]?100:(state.stage[c.id]||0)*16;return `<article class="chapter-card" data-chapter="${c.id}"><div class="chapter-top"><span class="chapter-num">فصل ${fa(c.id)}</span><span class="chapter-symbol">${icon(c.id-1)}</span></div><h3>${c.title}</h3><p>${c.intro}</p><div class="progress-track"><span style="width:${pct}%"></span></div><div class="card-foot"><span>${pct?`پیشرفت ${fa(pct)}٪`:"آمادهٔ شروع"}</span><span>ورود به فصل ←</span></div></article>`}
-function gameCard(g){return `<article class="game-card" data-game="${g.id}"><div class="game-emoji">${["🔬","🗝️","🚪","🪐","🧩","🧫","🕵️","⚡","🧠","🔗","🔌","🌍","🦴","🧬","🧪","🌋","🫀","🏆","🔎","👑"][(g.id-1)%20]}</div><h3>${g.name}</h3><p>${g.category} · ۳ مرحله</p><span class="play">شروع مأموریت ←</span></article>`}
-function renderHome(){ $("#app").innerHTML=homeMarkup; }
-const homeMarkup=`<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="pulse"></span> مرکز فرماندهی یادگیری</div><h1>جهان را کشف کن؛<br><em>دانشمندِ تِرا</em> شو.</h1><p>۱۵ فصل علوم نهم، آزمایش‌های تعاملی و ۲۰ مأموریت بازی‌محور در یک سفر علمی.</p><div class="hero-buttons"><button class="btn primary" data-view="chapters">شروع ماجراجویی ←</button><button class="btn ghost" data-view="games">رفتن به بازی‌ها</button></div><div class="hero-meta"><span>✦ یادگیری با مأموریت</span><span>◈ ذخیرهٔ خودکار</span><span>⌁ آفلاین‌محور</span></div></div><div class="planet-scene"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="planet"><div class="planet-ring"></div><span>تِرا</span></div><div class="moon">●</div><div class="floating-card card-xp"><small>امتیاز تجربه</small><b id="heroXp">${fa(state.xp)} XP</b></div><div class="floating-card card-streak"><small>زنجیرهٔ فعالیت</small><b id="heroStreak">${fa(state.streak)} روز 🔥</b></div></div></section><section class="stats-grid" id="statsGrid"></section><section class="section-head"><div><div class="eyebrow">نقشهٔ مأموریت‌ها</div><h2>از کجا شروع می‌کنی؟</h2></div><button class="text-btn" data-view="chapters">همهٔ فصل‌ها ←</button></section><section id="featuredChapters" class="chapter-grid"></section><section class="section-head"><div><div class="eyebrow">تمرین با بازی</div><h2>مأموریت‌های منتخب</h2></div><button class="text-btn" data-view="games">همهٔ بازی‌ها ←</button></section><section id="featuredGames" class="game-grid"></section>`;
-function bindHome(){updateStats();$("#featuredChapters").innerHTML=chapters.slice(0,6).map(chapterCard).join("");$("#featuredGames").innerHTML=games.slice(0,4).map(gameCard).join("");}
-function page(title,sub,content){$("#app").innerHTML=`<div class="page-title"><div class="eyebrow">آکادمی تِرا / ${title}</div><h1>${title}</h1><p>${sub}</p></div>${content}`}
-function showChapters(){page("نقشهٔ ۱۵ فصل","هر فصل را انتخاب کن و با انجام مأموریت‌ها پیشرفت کن.",`<div class="toolbar"><input class="search" id="chapterSearch" placeholder="جست‌وجوی فصل..."></div><section id="allChapters" class="chapter-grid">${chapters.map(chapterCard).join("")}</section>`)}
-function showGames(){page("بازی‌های علمی","۲۰ مأموریت قابل بازی؛ هر بازی سه پرسش و بازخورد آموزشی دارد.",`<div class="toolbar"><input class="search" id="gameSearch" placeholder="جست‌وجوی بازی..."></div><section id="allGames" class="game-grid">${games.map(gameCard).join("")}</section>`)}
-function showChapter(id){currentChapter=chapters.find(c=>c.id===id);if(!currentChapter)return;const c=currentChapter;const tabs=["معرفی و درس‌نامه","نکات مفهومی","واژه‌نامه","فلش‌کارت","تمرین و آزمون","آزمایش مجازی","چالش نهایی"];page(`فصل ${fa(c.id)}: ${c.title}`,c.intro,`<div class="lesson-layout"><aside class="panel lesson-menu">${tabs.map((t,i)=>`<button data-tab="${i}" class="${i===0?"active":""}">${["✦","◈","⌕","▤","✓","⚗","★"][i]} ${t}</button>`).join("")}</aside><article class="panel lesson-content" id="lessonBody"></article></div>`);showTab(0);$$("[data-tab]").forEach(b=>b.onclick=()=>{ $$("[data-tab]").forEach(x=>x.classList.remove("active"));b.classList.add("active");showTab(+b.dataset.tab)});}
-function showTab(n){const c=currentChapter,body=$("#lessonBody");let html="";
-if(n===0)html=`<div class="eyebrow">کاوش علمی · فصل ${fa(c.id)}</div><h2>${c.title}</h2><p>${c.intro}</p><h3>درس‌نامهٔ تألیفی</h3><p>${c.lesson}</p><div class="info-box"><b>پیوند با زندگی روزمره</b><br>${c.example}</div><p>برای یادگیری عمیق، ابتدا مفهوم را با زبان خود بازگو کن، سپس یک نمونهٔ تازه پیدا کن و شواهد آن را بنویس.</p>`;
-if(n===1)html=`<h2>نکات مفهومی</h2>${c.concepts.map(x=>`<div class="info-box">✦ ${x}</div>`).join("")}`;
-if(n===2)html=`<h2>واژه‌نامهٔ علمی</h2>${c.glossary.map(x=>`<div class="info-box"><b>${x.term}</b><br>${x.definition}</div>`).join("")}`;
-if(n===3)html=`<h2>فلش‌کارت‌های فصل</h2><p>روی کارت بزن تا پاسخ را ببینی.</p><div id="flashDeck">${c.flashcards.map((f,i)=>`<button class="option flash" data-flash="${i}"><b>${f.front}</b><span hidden>${f.back}</span></button>`).join("")}</div>`;
-if(n===4)html=`<h2>تمرین و آزمون پایان فصل</h2><p>بانک سؤال این فصل؛ برای هر پاسخ بازخورد آموزشی می‌بینی.</p><div class="info-box">آزمون کوتاه شامل ${fa(c.quiz.length)} پرسش است. برای عبور از مرحله، حداقل دو پاسخ درست لازم است.</div><button class="btn primary" id="startChapterQuiz">شروع آزمون فصل</button>`;
-if(n===5)html=`<h2>${c.experiment.title}</h2><p>${c.experiment.description}</p><div class="lab-controls">${c.experiment.variables.map((v,i)=>`<label>${v.name}: <b id="var${i}">${v.default}</b><input type="range" min="${v.min}" max="${v.max}" value="${v.default}" id="range${i}"></label>`).join("")}</div><div class="lab-result" id="experimentResult">مقدار متغیرها را تغییر بده و سپس نتیجه را تحلیل کن.</div><button class="btn primary" id="runExperiment">اجرای آزمایش</button>`;
-if(n===6)html=`<h2>چالش نهایی فصل</h2><p>${c.challenge}</p><textarea id="challengeText" class="search" style="width:100%;min-height:110px" placeholder="پاسخ و شواهد خود را بنویس..."></textarea><div class="lesson-actions"><button class="btn primary" id="submitChallenge">ثبت چالش و تکمیل فصل</button></div>`;
-body.innerHTML=html;
-if(n===3)$$("[data-flash]").forEach(b=>b.onclick=()=>{const s=b.querySelector("span");s.hidden=!s.hidden});
-if(n===4)$("#startChapterQuiz").onclick=()=>startQuiz(c.quiz,`آزمون فصل ${c.id}`,()=>{if(quizScore>=2){state.completed[c.id]=true;state.stage[c.id]=6;award(90,20,"دانشمند فصل");}else award(20,5);});
-if(n===5){[0,1].forEach(i=>$("#range"+i).oninput=e=>$("#var"+i).textContent=e.target.value);$("#runExperiment").onclick=()=>{let a=+$("#range0").value,b=+$("#range1").value;$("#experimentResult").textContent=`نتیجهٔ مشاهده: عامل اول ${fa(a)} و زمان مشاهده ${fa(b)} است. با افزایش عامل اول، اثر آن را در بازهٔ زمانی ثابت مقایسه کن. این مدل ساده‌سازی‌شده برای تمرین روش علمی است؛ نتیجهٔ عددی آن دادهٔ آزمایش واقعی نیست.`;award(15,3);};}
-if(n===6)$("#submitChallenge").onclick=()=>{if($("#challengeText").value.trim().length<20){toast("پاسخ را با چند جمله و شواهد کامل‌تر کن.");return}state.completed[c.id]=true;state.stage[c.id]=6;award(60,15,"کاوشگر کنجکاو");toast("چالش ثبت شد؛ فصل تکمیل شد.");};
-}
-function startQuiz(items,title,onDone){quizItems=[...items];quizIndex=0;quizScore=0;window.quizDone=onDone;renderQuiz(title)}
-function renderQuiz(title){let q=quizItems[quizIndex];if(!q){closeModal();if(window.quizDone)window.quizDone();return}let opts=q.options||[];openModal(`<div class="modal-head"><div><div class="eyebrow">${title}</div><b>پرسش ${fa(quizIndex+1)} از ${fa(quizItems.length)}</b></div><button class="close" id="modalClose">✕</button></div><div class="progress-track"><span style="width:${(quizIndex/quizItems.length)*100}%"></span></div><div class="question">${q.q}</div><div id="quizOptions">${opts.map((o,i)=>`<button class="option" data-answer="${i}">${o}</button>`).join("")}</div><div id="quizFeedback"></div><button class="btn primary" id="nextQuestion" hidden>پرسش بعدی ←</button>`);$("#modalClose").onclick=closeModal;$$("[data-answer]").forEach(b=>b.onclick=()=>{if($("#nextQuestion").hidden===false)return;let correct=+b.dataset.answer===q.answer;$$("[data-answer]").forEach(x=>{x.disabled=true;if(+x.dataset.answer===q.answer)x.classList.add("correct")});if(!correct)b.classList.add("wrong");else{quizScore++;state.correct++;award(12,2)}if(!correct)state.wrong++;save();$("#quizFeedback").innerHTML=`<div class="feedback">${correct?"آفرین! پاسخ درست است.":"این بار درست نبود."} ${q.why||""}</div>`;$("#nextQuestion").hidden=false});$("#nextQuestion").onclick=()=>{quizIndex++;renderQuiz(title)}}
-function openModal(html){$("#modalRoot").innerHTML=`<div class="modal-backdrop"><div class="modal">${html}</div></div>`}
-function closeModal(){$("#modalRoot").innerHTML=""}
-function playGame(id){activeGame=games.find(g=>g.id===id);gameIndex=0;gameScore=0;renderGame()}
-function renderGame(){let q=activeGame.questions[gameIndex];if(!q){closeModal();state.gamesPlayed++;if(gameScore>=2){award(80,18,"قهرمان بازی");}else award(25,5);save();return}openModal(`<div class="modal-head"><div><div class="eyebrow">مأموریت ${fa(activeGame.id)} / ${activeGame.name}</div><b>مرحله ${fa(gameIndex+1)} از ۳</b></div><button class="close" id="modalClose">✕</button></div><div class="question">${q.q}</div>${q.opts.map((o,i)=>`<button class="option" data-gameanswer="${i}">${o}</button>`).join("")}<div id="gameFeedback"></div><button class="btn primary" id="gameNext" hidden>مرحلهٔ بعد ←</button><div class="card-foot">قانون: ${activeGame.rules} · موفقیت: ${activeGame.success}</div>`);$("#modalClose").onclick=closeModal;$$("[data-gameanswer]").forEach(b=>b.onclick=()=>{if(!$("#gameNext").hidden)return;let ok=+b.dataset.gameanswer===q.a;$$("[data-gameanswer]").forEach(x=>{x.disabled=true;if(+x.dataset.gameanswer===q.a)x.classList.add("correct")});if(!ok)b.classList.add("wrong");else gameScore++;$("#gameFeedback").innerHTML=`<div class="feedback">${ok?"درست است!":"پاسخ صحیح مشخص شد."} ${q.why}</div>`;$("#gameNext").hidden=false});$("#gameNext").onclick=()=>{gameIndex++;renderGame()}}
-function showLab(){page("آزمایشگاه مجازی","متغیرها را کنترل کن، پیش‌بینی بساز و نتیجه را تفسیر کن.",`<div class="panel lesson-content"><h2>مدل مدار الکتریکی ساده</h2><p>باتری، مقاومت و سیم را در یک مدار ساده در نظر بگیر. این شبیه‌سازی آموزشی از قانون اهم استفاده می‌کند: شدت جریان برابر ولتاژ تقسیم بر مقاومت است.</p><div class="lab-controls"><label>ولتاژ باتری: <b id="voltVal">۶</b> ولت<input id="volt" type="range" min="1" max="12" value="6"></label><label>مقاومت: <b id="resVal">۳</b> اهم<input id="res" type="range" min="1" max="12" value="3"></label></div><div class="lab-result" id="circuitResult">جریان مدار: ۲ آمپر · لامپ روشن است.</div><div class="lesson-actions"><button class="btn primary" id="simulateCircuit">محاسبه و مشاهده</button><button class="mini-btn" id="resetCircuit">بازنشانی</button></div><div class="info-box">نکتهٔ ایمنی: این فقط مدل مجازی است. برای آزمایش واقعی، از برق شهری استفاده نکنید و آزمایش فیزیکی را تنها با نظارت معلم و تجهیزات کم‌ولتاژ انجام دهید.</div></div>`);function calc(){let v=+$("#volt").value,r=+$("#res").value;$("#voltVal").textContent=fa(v);$("#resVal").textContent=fa(r);$("#circuitResult").textContent=`جریان مدار: ${fa((v/r).toFixed(2))} آمپر. با افزایش مقاومت و ثابت بودن ولتاژ، جریان کاهش می‌یابد.`}$("#volt").oninput=calc;$("#res").oninput=calc;$("#simulateCircuit").onclick=()=>{calc();award(10,2)};$("#resetCircuit").onclick=()=>{$("#volt").value=6;$("#res").value=3;calc()}}
-function showProfile(){page("پروفایل دانش‌آموز","مسیر رشد علمی و نشان‌های افتخار تو.",`<div class="profile-grid"><div class="panel lesson-content"><div class="avatar">🚀</div><h2>کاوشگر تِرا</h2><p>سطح ${fa(state.level)} · ${fa(state.xp)} امتیاز تجربه</p><div class="progress-track"><span style="width:${state.xp%250/250*100}%"></span></div><p>${fa(state.xp%250)} از ۲۵۰ XP تا سطح بعدی</p></div><div class="panel lesson-content"><h2>آمار یادگیری</h2><p>فصل‌های تکمیل‌شده: ${fa(Object.keys(state.completed).length)} از ۱۵</p><p>بازی‌های انجام‌شده: ${fa(state.gamesPlayed)}</p><p>پاسخ درست: ${fa(state.correct)} · نیازمند مرور: ${fa(state.wrong)}</p><p>سکه‌ها: ${fa(state.coins)}</p></div><div class="panel lesson-content" style="grid-column:1/-1"><h2>نشان‌های افتخار</h2><div class="badge-list">${state.badges.length?state.badges.map(b=>`<span class="badge-item">🏅 ${b}</span>`).join(""):'<span class="empty">هنوز نشانی نگرفته‌ای؛ اولین مأموریت را کامل کن!</span>'}</div><div class="lesson-actions"><button class="mini-btn" id="resetProgress">بازنشانی پیشرفت</button></div></div></div>`);$("#resetProgress").onclick=()=>{if(confirm("همهٔ پیشرفت محلی پاک شود؟")){localStorage.removeItem(stateKey);location.reload()}}}
-function showAssistant(){page("دستیار هوشمند تِرا","پرسش علمی خود را بپرس؛ در صورت تنظیم کلید Groq، پاسخ آنلاین دریافت می‌کنی.",`<div class="panel lesson-content"><div class="chat"><div id="chatLog" class="chat-log">${(state.history||[]).map(m=>`<div class="bubble ${m.role==="user"?"user":"bot"}">${escapeHtml(m.content)}</div>`).join("")||'<div class="bubble bot">سلام! من تِرا هستم. می‌توانم مفاهیم علوم نهم را ساده توضیح بدهم، مثال بزنم و در حل تمرین راهنمایی‌ات کنم.</div>'}</div><form class="chat-form" id="chatForm"><input class="search" id="chatInput" placeholder="سؤال علمی خود را بنویس..." maxlength="1500" required><button class="btn primary">ارسال</button></form></div><div class="info-box">برای حفظ حریم خصوصی، فقط متنی که در این گفت‌وگو ارسال می‌کنی به سرور فرستاده می‌شود. تاریخچه در همین مرورگر ذخیره می‌شود. در نبود اتصال یا کلید API، پاسخ آفلاین ارائه می‌شود.</div></div>`);$("#chatForm").onsubmit=sendChat;$("#chatLog").scrollTop=$("#chatLog").scrollHeight}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function sendChat(e){e.preventDefault();let input=$("#chatInput"),msg=input.value.trim();if(!msg)return;state.history.push({role:"user",content:msg});state.history=state.history.slice(-20);input.value="";let log=$("#chatLog");log.innerHTML+=`<div class="bubble user">${escapeHtml(msg)}</div><div class="bubble bot" id="typing">تِرا در حال فکر کردن است…</div>`;log.scrollTop=log.scrollHeight;let answer="";try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:msg,history:state.history.slice(-12,-1)})});let d=await r.json();if(!r.ok)throw Error(d.error||"service");answer=d.reply}catch(err){answer=offlineAnswer(msg)}$("#typing")?.remove();state.history.push({role:"assistant",content:answer});state.history=state.history.slice(-20);save();log.innerHTML+=`<div class="bubble bot">${escapeHtml(answer)}</div>`;log.scrollTop=log.scrollHeight}
-function offlineAnswer(q){let s=q.toLowerCase();if(s.includes("نیرو")||s.includes("شتاب"))return "راهنمای آفلاین: نیرو می‌تواند حرکت جسم را تغییر دهد. برای جرم ثابت از رابطهٔ F=ma استفاده می‌کنیم؛ نیرو بر حسب نیوتون، جرم بر حسب کیلوگرم و شتاب بر حسب متر بر مجذور ثانیه است. پرسشت را با جزئیات بیشتر مطرح کن تا بهتر راهنمایی‌ات کنم.";if(s.includes("فتوسنتز"))return "فتوسنتز فرایندی است که در آن گیاه با انرژی نور، آب و کربن‌دی‌اکسید را به مواد آلی تبدیل می‌کند و اکسیژن آزاد می‌شود. کلروفیل انرژی نور را جذب می‌کند.";return "در حال حاضر دستیار آنلاین در دسترس نیست. می‌توانی از درس‌نامه‌ها، واژه‌نامه و آزمون‌های آفلاین آکادمی تِرا استفاده کنی. برای پاسخ دقیق‌تر، پرسش را به یک مفهوم مشخص علوم نهم محدود کن."}
-function setView(v){$$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===v));if(v==="home"){ $("#app").innerHTML=homeMarkup;bindHome()}if(v==="chapters")showChapters();if(v==="games")showGames();if(v==="lab")showLab();if(v==="profile")showProfile();if(v==="assistant")showAssistant();window.scrollTo({top:0,behavior:"smooth"})}
-document.addEventListener("click",e=>{let v=e.target.closest("[data-view]");if(v){e.preventDefault();setView(v.dataset.view);return}let c=e.target.closest("[data-chapter]");if(c){showChapter(+c.dataset.chapter);return}let g=e.target.closest("[data-game]");if(g){playGame(+g.dataset.game);return}});
-document.addEventListener("input",e=>{if(e.target.id==="chapterSearch"){$$("#allChapters .chapter-card").forEach(el=>el.hidden=!el.textContent.includes(e.target.value))}if(e.target.id==="gameSearch"){$$("#allGames .game-card").forEach(el=>el.hidden=!el.textContent.includes(e.target.value))}});
-$("#themeToggle").onclick=()=>{document.body.classList.toggle("light");state.theme=document.body.classList.contains("light")?"light":"dark";save()};$("#soundToggle").onclick=()=>{state.sound=!state.sound;save();toast(state.sound?"صدای رابط فعال شد (افکت صوتی اختیاری)":"صدای رابط خاموش شد")};$("#mobileMenu").onclick=()=>{let n=$(".desktop-nav");if(n.style.display==="flex"){n.style.display="none"}else{n.style.cssText="display:flex;position:absolute;top:68px;right:10px;left:10px;flex-direction:column;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px"}};
-async function init(){try{let [a,b]=await Promise.all([fetch("/data/chapters.json"),fetch("/data/games.json")]);if(!a.ok||!b.ok)throw Error();chapters=await a.json();games=await b.json()}catch(e){chapters=[];games=[];$("#app").innerHTML='<div class="empty">داده‌های آموزشی بارگذاری نشدند. صفحه را دوباره بارگذاری کنید.</div>';return}if(state.theme==="light")document.body.classList.add("light");const today=new Date().toISOString().slice(0,10);if(state.lastVisit!==today){let yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10);state.streak=state.lastVisit===yesterday?state.streak+1:1;state.lastVisit=today;save()}$("#app").innerHTML=homeMarkup;bindHome()}
+
 init();
