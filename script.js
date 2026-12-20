@@ -1,10 +1,16 @@
 
-const $ = s => document.querySelector(s);
-const $$ = s => [...document.querySelectorAll(s)];
+"use strict";
 
-const stateKey = "terra-academy-v1";
+/* =========================================
+   TERRA ACADEMY — Main Application
+   ========================================= */
 
-const defaults = {
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+const STORAGE_KEY = "terra-academy-v1";
+
+const DEFAULT_STATE = {
   xp: 0,
   coins: 0,
   level: 1,
@@ -23,10 +29,10 @@ const defaults = {
 
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(stateKey) || "{}");
-    return { ...defaults, ...saved };
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    return { ...DEFAULT_STATE, ...saved };
   } catch {
-    return { ...defaults };
+    return { ...DEFAULT_STATE };
   }
 }
 
@@ -35,276 +41,309 @@ let state = loadState();
 let chapters = [];
 let games = [];
 let currentChapter = null;
+
 let quizIndex = 0;
 let quizScore = 0;
 let quizItems = [];
+let quizCallback = null;
+
 let gameIndex = 0;
 let gameScore = 0;
 let activeGame = null;
 
-const fa = n => new Intl.NumberFormat("fa-IR").format(n);
+const fa = (number) =>
+  new Intl.NumberFormat("fa-IR").format(number);
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+/* =========================================
+   STORAGE AND PROGRESS
+   ========================================= */
 
 function save() {
   state.level = Math.floor(state.xp / 250) + 1;
 
   try {
-    localStorage.setItem(stateKey, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (error) {
-    console.error("ذخیره پیشرفت انجام نشد:", error);
+    console.warn("ذخیره‌سازی انجام نشد:", error);
   }
 
   updateStats();
 }
 
 function updateStats() {
-  const topLevel = $("#topLevel");
-  const heroXp = $("#heroXp");
-  const heroStreak = $("#heroStreak");
-  const statsGrid = $("#statsGrid");
+  const level = $("#topLevel");
+  const xp = $("#heroXp");
+  const streak = $("#heroStreak");
 
-  if (topLevel) topLevel.textContent = `سطح ${fa(state.level)}`;
-  if (heroXp) heroXp.textContent = `${fa(state.xp)} XP`;
-  if (heroStreak) heroStreak.textContent = `${fa(state.streak)} روز 🔥`;
+  if (level) level.textContent = `سطح ${fa(state.level)}`;
+  if (xp) xp.textContent = `${fa(state.xp)} XP`;
+  if (streak) streak.textContent = `${fa(state.streak)} روز 🔥`;
 
-  const stats = [
-    ["✦", "امتیاز تجربه", fa(state.xp)],
-    ["◈", "سکه‌های تِرا", fa(state.coins)],
-    ["🏅", "نشان‌ها", fa(state.badges.length)],
-    ["🔥", "زنجیرهٔ فعالیت", `${fa(state.streak)} روز`]
-  ];
+  const stats = $("#statsGrid");
 
-  if (statsGrid) {
-    statsGrid.innerHTML = stats.map(x => `
+  if (stats) {
+    const items = [
+      ["✦", "امتیاز تجربه", fa(state.xp)],
+      ["◈", "سکه‌های تِرا", fa(state.coins)],
+      ["🏅", "نشان‌ها", fa(state.badges.length)],
+      ["🔥", "زنجیرهٔ فعالیت", `${fa(state.streak)} روز`]
+    ];
+
+    stats.innerHTML = items.map((item) => `
       <div class="stat-card">
-        <div class="stat-icon">${x[0]}</div>
+        <div class="stat-icon">${item[0]}</div>
         <div>
-          <small>${x[1]}</small>
-          <b>${x[2]}</b>
+          <small>${item[1]}</small>
+          <b>${item[2]}</b>
         </div>
       </div>
     `).join("");
   }
 }
 
-function award(xp = 25, coins = 5, badge) {
+function award(xp = 25, coins = 5, badge = null) {
   state.xp += xp;
   state.coins += coins;
 
   if (badge && !state.badges.includes(badge)) {
     state.badges.push(badge);
+    toast(`نشان جدید دریافت کردی: ${badge} 🏅`);
   }
 
   save();
   toast(`+${fa(xp)} XP و +${fa(coins)} سکه دریافت کردی!`);
 }
 
-function toast(msg) {
-  const t = document.createElement("div");
-  t.textContent = msg;
+function toast(message) {
+  const element = document.createElement("div");
 
-  t.style.cssText = `
+  element.textContent = message;
+
+  element.style.cssText = `
     position:fixed;
     bottom:22px;
     left:22px;
-    z-index:999;
+    z-index:100;
     background:#162b49;
-    color:#fff;
+    color:white;
     padding:13px 18px;
     border:1px solid #5ee7df66;
     border-radius:12px;
     box-shadow:0 10px 30px #0005;
-    font-size:12px
+    font-size:12px;
+    max-width:90%;
   `;
 
-  document.body.append(t);
-  setTimeout(() => t.remove(), 2600);
+  document.body.appendChild(element);
+
+  setTimeout(() => element.remove(), 2800);
 }
 
-function icon(i) {
-  return [
+/* =========================================
+   CHAPTERS AND GAMES
+   ========================================= */
+
+function chapterIcon(index) {
+  const icons = [
     "⚛️", "🧪", "🌱", "🏃", "💪",
     "🌋", "🦴", "💧", "⚙️", "🪐",
     "🦋", "🌿", "🐚", "🦎", "🌳"
-  ][i % 15];
+  ];
+
+  return icons[index % icons.length];
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  }[c]));
-}
-
-function chapterCard(c) {
-  const pct = state.completed[c.id]
-    ? 100
-    : (state.stage[c.id] || 0) * 16;
-
-  return `
-    <article class="chapter-card" data-chapter="${c.id}">
-      <div class="chapter-top">
-        <span class="chapter-num">فصل ${fa(c.id)}</span>
-        <span class="chapter-symbol">${icon(c.id - 1)}</span>
-      </div>
-
-      <h3>${escapeHtml(c.title)}</h3>
-      <p>${escapeHtml(c.intro || "")}</p>
-
-      <div class="progress-track">
-        <span style="width:${pct}%"></span>
-      </div>
-
-      <div class="card-foot">
-        <span>${pct ? `پیشرفت ${fa(pct)}٪` : "آمادهٔ شروع"}</span>
-        <span>ورود به فصل ←</span>
-      </div>
-    </article>
-  `;
-}
-
-function gameCard(g) {
-  const emojis = [
+function gameIcon(index) {
+  const icons = [
     "🔬", "🗝️", "🚪", "🪐", "🧩",
     "🧫", "🕵️", "⚡", "🧠", "🔗",
     "🔌", "🌍", "🦴", "🧬", "🧪",
     "🌋", "🫀", "🏆", "🔎", "👑"
   ];
 
+  return icons[index % icons.length];
+}
+
+function chapterCard(chapter) {
+  const id = chapter.id;
+  const percent = state.completed[id]
+    ? 100
+    : Math.min(100, (state.stage[id] || 0) * 16);
+
   return `
-    <article class="game-card" data-game="${g.id}">
-      <div class="game-emoji">
-        ${emojis[(Number(g.id) - 1 + 20) % 20]}
+    <article class="chapter-card" data-chapter="${id}">
+      <div class="chapter-top">
+        <span class="chapter-num">فصل ${fa(id)}</span>
+        <span class="chapter-symbol">${chapterIcon(id - 1)}</span>
       </div>
 
-      <h3>${escapeHtml(g.name)}</h3>
-      <p>${escapeHtml(g.category || "مأموریت علمی")} · ۳ مرحله</p>
+      <h3>${escapeHtml(chapter.title)}</h3>
+      <p>${escapeHtml(chapter.intro || "")}</p>
+
+      <div class="progress-track">
+        <span style="width:${percent}%"></span>
+      </div>
+
+      <div class="card-foot">
+        <span>${percent ? `پیشرفت ${fa(percent)}٪` : "آمادهٔ شروع"}</span>
+        <span>ورود به فصل ←</span>
+      </div>
+    </article>
+  `;
+}
+
+function gameCard(game) {
+  return `
+    <article class="game-card" data-game="${game.id}">
+      <div class="game-emoji">${gameIcon(game.id - 1)}</div>
+      <h3>${escapeHtml(game.name)}</h3>
+      <p>${escapeHtml(game.category || "مأموریت علمی")} · ۳ مرحله</p>
       <span class="play">شروع مأموریت ←</span>
     </article>
   `;
 }
 
+/* =========================================
+   HOME
+   ========================================= */
+
 const homeMarkup = `
-  <section class="hero">
-    <div class="hero-copy">
-      <div class="eyebrow">
-        <span class="pulse"></span>
-        مرکز فرماندهی یادگیری
-      </div>
-
-      <h1>
-        جهان را کشف کن؛<br>
-        <em>دانشمندِ تِرا</em> شو.
-      </h1>
-
-      <p>
-        ۱۵ فصل علوم نهم، آزمایش‌های تعاملی و
-        ۲۰ مأموریت بازی‌محور در یک سفر علمی.
-      </p>
-
-      <div class="hero-buttons">
-        <button class="btn primary" data-view="chapters">
-          شروع ماجراجویی ←
-        </button>
-
-        <button class="btn ghost" data-view="games">
-          رفتن به بازی‌ها
-        </button>
-      </div>
-
-      <div class="hero-meta">
-        <span>✦ یادگیری با مأموریت</span>
-        <span>◈ ذخیرهٔ خودکار</span>
-        <span>⌁ آفلاین‌محور</span>
-      </div>
+<section class="hero">
+  <div class="hero-copy">
+    <div class="eyebrow">
+      <span class="pulse"></span>
+      مرکز فرماندهی یادگیری
     </div>
 
-    <div class="planet-scene">
-      <div class="orbit orbit-one"></div>
-      <div class="orbit orbit-two"></div>
+    <h1>
+      جهان را کشف کن؛
+      <br>
+      <em>دانشمندِ تِرا</em> شو.
+    </h1>
 
-      <div class="planet">
-        <div class="planet-ring"></div>
-        <span>تِرا</span>
-      </div>
+    <p>
+      فصل‌های علوم نهم، آزمایش‌های تعاملی
+      و مأموریت‌های بازی‌محور در یک سفر علمی.
+    </p>
 
-      <div class="moon">●</div>
+    <div class="hero-buttons">
+      <button class="btn primary" data-view="chapters">
+        شروع ماجراجویی ←
+      </button>
 
-      <div class="floating-card card-xp">
-        <small>امتیاز تجربه</small>
-        <b id="heroXp">${fa(state.xp)} XP</b>
-      </div>
-
-      <div class="floating-card card-streak">
-        <small>زنجیرهٔ فعالیت</small>
-        <b id="heroStreak">${fa(state.streak)} روز 🔥</b>
-      </div>
-    </div>
-  </section>
-
-  <section class="stats-grid" id="statsGrid"></section>
-
-  <section class="section-head">
-    <div>
-      <div class="eyebrow">نقشهٔ مأموریت‌ها</div>
-      <h2>از کجا شروع می‌کنی؟</h2>
+      <button class="btn ghost" data-view="games">
+        رفتن به بازی‌ها
+      </button>
     </div>
 
-    <button class="text-btn" data-view="chapters">
-      همهٔ فصل‌ها ←
-    </button>
-  </section>
+    <div class="hero-meta">
+      <span>✦ یادگیری با مأموریت</span>
+      <span>◈ ذخیرهٔ خودکار</span>
+      <span>⌁ آفلاین‌محور</span>
+    </div>
+  </div>
 
-  <section id="featuredChapters" class="chapter-grid"></section>
+  <div class="planet-scene">
+    <div class="orbit orbit-one"></div>
+    <div class="orbit orbit-two"></div>
 
-  <section class="section-head">
-    <div>
-      <div class="eyebrow">تمرین با بازی</div>
-      <h2>مأموریت‌های منتخب</h2>
+    <div class="planet">
+      <div class="planet-ring"></div>
+      <span>تِرا</span>
     </div>
 
-    <button class="text-btn" data-view="games">
-      همهٔ بازی‌ها ←
-    </button>
-  </section>
+    <div class="moon">●</div>
 
-  <section id="featuredGames" class="game-grid"></section>
+    <div class="floating-card card-xp">
+      <small>امتیاز تجربه</small>
+      <b id="heroXp">${fa(state.xp)} XP</b>
+    </div>
+
+    <div class="floating-card card-streak">
+      <small>زنجیرهٔ فعالیت</small>
+      <b id="heroStreak">${fa(state.streak)} روز 🔥</b>
+    </div>
+  </div>
+</section>
+
+<section class="stats-grid" id="statsGrid"></section>
+
+<section class="section-head">
+  <div>
+    <div class="eyebrow">نقشهٔ مأموریت‌ها</div>
+    <h2>از کجا شروع می‌کنی؟</h2>
+  </div>
+
+  <button class="text-btn" data-view="chapters">
+    همهٔ فصل‌ها ←
+  </button>
+</section>
+
+<section id="featuredChapters" class="chapter-grid"></section>
+
+<section class="section-head">
+  <div>
+    <div class="eyebrow">تمرین با بازی</div>
+    <h2>مأموریت‌های منتخب</h2>
+  </div>
+
+  <button class="text-btn" data-view="games">
+    همهٔ بازی‌ها ←
+  </button>
+</section>
+
+<section id="featuredGames" class="game-grid"></section>
 `;
+
+function renderHome() {
+  $("#app").innerHTML = homeMarkup;
+  bindHome();
+}
 
 function bindHome() {
   updateStats();
 
-  const featuredChapters = $("#featuredChapters");
-  const featuredGames = $("#featuredGames");
+  $("#featuredChapters").innerHTML =
+    chapters.slice(0, 6).map(chapterCard).join("");
 
-  if (featuredChapters) {
-    featuredChapters.innerHTML =
-      chapters.slice(0, 6).map(chapterCard).join("");
-  }
-
-  if (featuredGames) {
-    featuredGames.innerHTML =
-      games.slice(0, 4).map(gameCard).join("");
-  }
+  $("#featuredGames").innerHTML =
+    games.slice(0, 4).map(gameCard).join("");
 }
 
-function page(title, sub, content) {
+/* =========================================
+   PAGE LAYOUT
+   ========================================= */
+
+function page(title, subtitle, content) {
   $("#app").innerHTML = `
     <div class="page-title">
-      <div class="eyebrow">آکادمی تِرا / ${title}</div>
-      <h1>${title}</h1>
-      <p>${sub}</p>
+      <div class="eyebrow">آکادمی تِرا / ${escapeHtml(title)}</div>
+      <h1>${escapeHtml(title)}</h1>
+      <p>${escapeHtml(subtitle)}</p>
     </div>
+
     ${content}
   `;
 }
 
+/* =========================================
+   CHAPTER LIST
+   ========================================= */
+
 function showChapters() {
   page(
-    "نقشهٔ ۱۵ فصل",
-    "هر فصل را انتخاب کن و با انجام مأموریت‌ها پیشرفت کن.",
+    "نقشهٔ فصل‌ها",
+    "یک فصل را انتخاب کن و ماجراجویی علمی را آغاز کن.",
     `
       <div class="toolbar">
         <input
@@ -321,10 +360,14 @@ function showChapters() {
   );
 }
 
+/* =========================================
+   GAME LIST
+   ========================================= */
+
 function showGames() {
   page(
     "بازی‌های علمی",
-    "۲۰ مأموریت علمی؛ هر بازی شامل پرسش و بازخورد آموزشی است.",
+    "مأموریت‌های علمی را انجام بده و امتیاز بگیر.",
     `
       <div class="toolbar">
         <input
@@ -341,12 +384,18 @@ function showGames() {
   );
 }
 
+/* =========================================
+   CHAPTER DETAILS
+   ========================================= */
+
 function showChapter(id) {
-  currentChapter = chapters.find(c => Number(c.id) === Number(id));
+  currentChapter = chapters.find(
+    chapter => Number(chapter.id) === Number(id)
+  );
 
   if (!currentChapter) return;
 
-  const c = currentChapter;
+  const chapter = currentChapter;
 
   const tabs = [
     "معرفی و درس‌نامه",
@@ -359,115 +408,138 @@ function showChapter(id) {
   ];
 
   page(
-    `فصل ${fa(c.id)}: ${c.title}`,
-    c.intro || "",
+    `فصل ${fa(chapter.id)}: ${chapter.title}`,
+    chapter.intro || "",
     `
       <div class="lesson-layout">
+
         <aside class="panel lesson-menu">
-          ${tabs.map((t, i) => `
+          ${tabs.map((tab, index) => `
             <button
-              data-tab="${i}"
-              class="${i === 0 ? "active" : ""}"
+              data-tab="${index}"
+              class="${index === 0 ? "active" : ""}"
             >
-              ${["✦", "◈", "⌕", "▤", "✓", "⚗", "★"][i]}
-              ${t}
+              ${["✦", "◈", "⌕", "▤", "✓", "⚗", "★"][index]}
+              ${tab}
             </button>
           `).join("")}
         </aside>
 
         <article class="panel lesson-content" id="lessonBody"></article>
+
       </div>
     `
   );
 
   showTab(0);
 
-  $$("[data-tab]").forEach(b => {
-    b.onclick = () => {
-      $$("[data-tab]").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      showTab(Number(b.dataset.tab));
-    };
+  $$("[data-tab]").forEach(button => {
+    button.addEventListener("click", () => {
+      $$("[data-tab]").forEach(item =>
+        item.classList.remove("active")
+      );
+
+      button.classList.add("active");
+
+      showTab(Number(button.dataset.tab));
+    });
   });
 }
 
-function showTab(n) {
-  const c = currentChapter;
+function showTab(index) {
+  const chapter = currentChapter;
   const body = $("#lessonBody");
 
-  if (!c || !body) return;
+  if (!chapter || !body) return;
 
   let html = "";
 
-  if (n === 0) {
+  if (index === 0) {
     html = `
       <div class="eyebrow">
-        کاوش علمی · فصل ${fa(c.id)}
+        کاوش علمی · فصل ${fa(chapter.id)}
       </div>
 
-      <h2>${escapeHtml(c.title)}</h2>
-      <p>${escapeHtml(c.intro || "")}</p>
+      <h2>${escapeHtml(chapter.title)}</h2>
 
-      <h3>درس‌نامهٔ تألیفی</h3>
-      <p>${escapeHtml(c.lesson || "محتوای درس‌نامه هنوز تکمیل نشده است.")}</p>
+      <p>${escapeHtml(chapter.intro || "")}</p>
+
+      <h3>درس‌نامه</h3>
+
+      <p>${escapeHtml(chapter.lesson || "درس‌نامه‌ای برای این فصل ثبت نشده است.")}</p>
 
       <div class="info-box">
-        <b>پیوند با زندگی روزمره</b><br>
-        ${escapeHtml(c.example || "برای این فصل مثالی ثبت نشده است.")}
+        <b>پیوند با زندگی روزمره</b>
+        <br>
+        ${escapeHtml(chapter.example || "برای این فصل مثالی ثبت نشده است.")}
       </div>
 
       <p>
-        برای یادگیری عمیق، ابتدا مفهوم را با زبان خود بازگو کن،
-        سپس یک نمونهٔ تازه پیدا کن و شواهد آن را بنویس.
+        برای یادگیری عمیق، مفهوم را با زبان خود بازگو کن
+        و یک نمونه از زندگی روزمره پیدا کن.
       </p>
     `;
   }
 
-  if (n === 1) {
+  if (index === 1) {
+    const concepts = chapter.concepts || [];
+
     html = `
       <h2>نکات مفهومی</h2>
-      ${(c.concepts || []).map(x => `
-        <div class="info-box">✦ ${escapeHtml(x)}</div>
-      `).join("")}
-    `;
-  }
 
-  if (n === 2) {
-    html = `
-      <h2>واژه‌نامهٔ علمی</h2>
-      ${(c.glossary || []).map(x => `
+      ${concepts.map(item => `
         <div class="info-box">
-          <b>${escapeHtml(x.term)}</b><br>
-          ${escapeHtml(x.definition)}
+          ✦ ${escapeHtml(item)}
         </div>
       `).join("")}
     `;
   }
 
-  if (n === 3) {
+  if (index === 2) {
+    const glossary = chapter.glossary || [];
+
+    html = `
+      <h2>واژه‌نامهٔ علمی</h2>
+
+      ${glossary.map(item => `
+        <div class="info-box">
+          <b>${escapeHtml(item.term)}</b>
+          <br>
+          ${escapeHtml(item.definition)}
+        </div>
+      `).join("")}
+    `;
+  }
+
+  if (index === 3) {
+    const flashcards = chapter.flashcards || [];
+
     html = `
       <h2>فلش‌کارت‌های فصل</h2>
-      <p>روی کارت بزن تا پاسخ را ببینی.</p>
+      <p>برای دیدن پاسخ روی کارت بزن.</p>
 
       <div id="flashDeck">
-        ${(c.flashcards || []).map((f, i) => `
+        ${flashcards.map((item, i) => `
           <button class="option flash" data-flash="${i}">
-            <b>${escapeHtml(f.front)}</b>
-            <span hidden>${escapeHtml(f.back)}</span>
+            <b>${escapeHtml(item.front)}</b>
+            <span hidden>${escapeHtml(item.back)}</span>
           </button>
         `).join("")}
       </div>
     `;
   }
 
-  if (n === 4) {
+  if (index === 4) {
     html = `
       <h2>تمرین و آزمون پایان فصل</h2>
-      <p>برای هر پاسخ، بازخورد آموزشی می‌بینی.</p>
+
+      <p>
+        با پاسخ به پرسش‌ها، میزان یادگیری خودت را بررسی کن.
+      </p>
 
       <div class="info-box">
-        آزمون کوتاه شامل ${fa((c.quiz || []).length)} پرسش است.
-        برای عبور از مرحله، حداقل دو پاسخ درست لازم است.
+        تعداد پرسش‌ها:
+        ${fa((chapter.quiz || []).length)}
       </div>
 
       <button class="btn primary" id="startChapterQuiz">
@@ -476,28 +548,27 @@ function showTab(n) {
     `;
   }
 
-  if (n === 5) {
-    const exp = c.experiment || {
-      title: "آزمایش این فصل",
-      description: "آزمایش برای این فصل هنوز تعریف نشده است.",
-      variables: []
-    };
+  if (index === 5) {
+    const experiment = chapter.experiment || {};
+    const variables = experiment.variables || [];
 
     html = `
-      <h2>${escapeHtml(exp.title)}</h2>
-      <p>${escapeHtml(exp.description)}</p>
+      <h2>${escapeHtml(experiment.title || "آزمایش مجازی")}</h2>
+
+      <p>${escapeHtml(experiment.description || "")}</p>
 
       <div class="lab-controls">
-        ${(exp.variables || []).map((v, i) => `
+        ${variables.map((variable, i) => `
           <label>
-            ${escapeHtml(v.name)}:
-            <b id="var${i}">${v.default}</b>
+            ${escapeHtml(variable.name)}
+            :
+            <b id="var${i}">${fa(variable.default)}</b>
 
             <input
               type="range"
-              min="${v.min}"
-              max="${v.max}"
-              value="${v.default}"
+              min="${variable.min}"
+              max="${variable.max}"
+              value="${variable.default}"
               id="range${i}"
             >
           </label>
@@ -505,7 +576,7 @@ function showTab(n) {
       </div>
 
       <div class="lab-result" id="experimentResult">
-        مقدار متغیرها را تغییر بده و سپس نتیجه را تحلیل کن.
+        متغیرها را تغییر بده و نتیجه را بررسی کن.
       </div>
 
       <button class="btn primary" id="runExperiment">
@@ -514,16 +585,17 @@ function showTab(n) {
     `;
   }
 
-  if (n === 6) {
+  if (index === 6) {
     html = `
       <h2>چالش نهایی فصل</h2>
-      <p>${escapeHtml(c.challenge || "چالش این فصل هنوز تعریف نشده است.")}</p>
+
+      <p>${escapeHtml(chapter.challenge || "")}</p>
 
       <textarea
         id="challengeText"
         class="search"
         style="width:100%;min-height:110px"
-        placeholder="پاسخ و شواهد خود را بنویس..."
+        placeholder="پاسخ خود را بنویس..."
       ></textarea>
 
       <div class="lesson-actions">
@@ -536,142 +608,151 @@ function showTab(n) {
 
   body.innerHTML = html;
 
-  if (n === 3) {
-    $$("[data-flash]").forEach(b => {
-      b.onclick = () => {
-        const s = b.querySelector("span");
-        s.hidden = !s.hidden;
+  bindTab(index);
+}
+
+/* =========================================
+   CHAPTER TAB EVENTS
+   ========================================= */
+
+function bindTab(index) {
+  const chapter = currentChapter;
+
+  if (index === 3) {
+    $$("[data-flash]").forEach(button => {
+      button.onclick = () => {
+        const answer = button.querySelector("span");
+        answer.hidden = !answer.hidden;
       };
     });
   }
 
-  if (n === 4) {
-    const start = $("#startChapterQuiz");
+  if (index === 4) {
+    $("#startChapterQuiz").onclick = () => {
+      const questions = chapter.quiz || [];
 
-    if (start) {
-      start.onclick = () => {
-        const quiz = c.quiz || [];
+      if (!questions.length) {
+        toast("برای این فصل سؤالی ثبت نشده است.");
+        return;
+      }
 
-        if (!quiz.length) {
-          toast("برای این فصل هنوز پرسشی ثبت نشده است.");
-          return;
-        }
+      startQuiz(
+        questions,
+        `آزمون فصل ${chapter.id}`,
+        () => {
+          if (quizScore >= Math.ceil(questions.length * 0.6)) {
+            state.completed[chapter.id] = true;
+            state.stage[chapter.id] = 6;
 
-        startQuiz(quiz, `آزمون فصل ${c.id}`, () => {
-          if (quizScore >= 2) {
-            state.completed[c.id] = true;
-            state.stage[c.id] = 6;
             award(90, 20, "دانشمند فصل");
           } else {
             award(20, 5);
+            toast("برای تکمیل فصل، یک بار دیگر تمرین کن.");
           }
-        });
-      };
-    }
+        }
+      );
+    };
   }
 
-  if (n === 5) {
-    const variables = (c.experiment || {}).variables || [];
+  if (index === 5) {
+    const variables = chapter.experiment?.variables || [];
 
-    variables.forEach((v, i) => {
+    variables.forEach((variable, i) => {
       const range = $(`#range${i}`);
-      const output = $(`#var${i}`);
 
-      if (range && output) {
-        range.oninput = e => {
-          output.textContent = e.target.value;
-        };
-      }
+      if (!range) return;
+
+      range.oninput = () => {
+        $(`#var${i}`).textContent = fa(range.value);
+      };
     });
 
-    const run = $("#runExperiment");
+    $("#runExperiment").onclick = () => {
+      const values = variables.map((variable, i) => ({
+        name: variable.name,
+        value: $(`#range${i}`)?.value
+      }));
 
-    if (run) {
-      run.onclick = () => {
-        const values = variables.map((v, i) => {
-          const input = $(`#range${i}`);
-          return input ? Number(input.value) : Number(v.default);
-        });
+      $("#experimentResult").textContent =
+        values.map(item =>
+          `${item.name}: ${fa(item.value)}`
+        ).join(" | ") +
+        " — تغییر متغیرها را مشاهده و تحلیل کن.";
 
-        const result = $("#experimentResult");
-
-        if (result) {
-          result.textContent =
-            `مقادیر انتخاب‌شده: ${values.map(fa).join("، ")}. ` +
-            "این مقادیر را با هم مقایسه کن و دربارهٔ رابطهٔ متغیرها نتیجه‌گیری کن.";
-        }
-
-        award(15, 3);
-      };
-    }
+      award(15, 3);
+    };
   }
 
-  if (n === 6) {
-    const submit = $("#submitChallenge");
+  if (index === 6) {
+    $("#submitChallenge").onclick = () => {
+      const answer = $("#challengeText").value.trim();
 
-    if (submit) {
-      submit.onclick = () => {
-        const text = $("#challengeText").value.trim();
+      if (answer.length < 20) {
+        toast("پاسخ را با چند جمله کامل‌تر کن.");
+        return;
+      }
 
-        if (text.length < 20) {
-          toast("پاسخ را با چند جمله و شواهد کامل‌تر کن.");
-          return;
-        }
+      state.completed[chapter.id] = true;
+      state.stage[chapter.id] = 6;
 
-        state.completed[c.id] = true;
-        state.stage[c.id] = 6;
-
-        award(60, 15, "کاوشگر کنجکاو");
-        toast("چالش ثبت شد؛ فصل تکمیل شد.");
-      };
-    }
+      award(60, 15, "کاوشگر کنجکاو");
+      toast("چالش ثبت شد؛ فصل تکمیل شد.");
+    };
   }
 }
+
+/* =========================================
+   QUIZ SYSTEM
+   ========================================= */
 
 function startQuiz(items, title, onDone) {
   quizItems = [...items];
   quizIndex = 0;
   quizScore = 0;
-  window.quizDone = onDone;
+  quizCallback = onDone;
+
   renderQuiz(title);
 }
 
 function renderQuiz(title) {
-  const q = quizItems[quizIndex];
+  const question = quizItems[quizIndex];
 
-  if (!q) {
+  if (!question) {
     closeModal();
 
-    if (window.quizDone) {
-      window.quizDone();
-      window.quizDone = null;
-    }
+    if (quizCallback) quizCallback();
 
     return;
   }
 
-  const opts = q.options || [];
+  const options = question.options || question.opts || [];
+  const answer = Number(question.answer ?? question.a);
 
   openModal(`
     <div class="modal-head">
       <div>
         <div class="eyebrow">${escapeHtml(title)}</div>
-        <b>پرسش ${fa(quizIndex + 1)} از ${fa(quizItems.length)}</b>
+        <b>
+          پرسش ${fa(quizIndex + 1)}
+          از ${fa(quizItems.length)}
+        </b>
       </div>
 
       <button class="close" id="modalClose">✕</button>
     </div>
 
     <div class="progress-track">
-      <span style="width:${(quizIndex / quizItems.length) * 100}%"></span>
+      <span style="width:${quizIndex / quizItems.length * 100}%"></span>
     </div>
 
-    <div class="question">${escapeHtml(q.q)}</div>
+    <div class="question">
+      ${escapeHtml(question.q)}
+    </div>
 
     <div id="quizOptions">
-      ${opts.map((o, i) => `
+      ${options.map((option, i) => `
         <button class="option" data-answer="${i}">
-          ${escapeHtml(o)}
+          ${escapeHtml(option)}
         </button>
       `).join("")}
     </div>
@@ -685,36 +766,36 @@ function renderQuiz(title) {
 
   $("#modalClose").onclick = closeModal;
 
-  $$("[data-answer]").forEach(b => {
-    b.onclick = () => {
+  $$("[data-answer]").forEach(button => {
+    button.onclick = () => {
       if (!$("#nextQuestion").hidden) return;
 
-      const correct = Number(b.dataset.answer) === Number(q.answer);
+      const selected = Number(button.dataset.answer);
+      const correct = selected === answer;
 
-      $$("[data-answer]").forEach(x => {
-        x.disabled = true;
+      $$("[data-answer]").forEach(option => {
+        option.disabled = true;
 
-        if (Number(x.dataset.answer) === Number(q.answer)) {
-          x.classList.add("correct");
+        if (Number(option.dataset.answer) === answer) {
+          option.classList.add("correct");
         }
       });
 
       if (!correct) {
-        b.classList.add("wrong");
+        button.classList.add("wrong");
+        state.wrong++;
       } else {
         quizScore++;
         state.correct++;
         award(12, 2);
       }
 
-      if (!correct) state.wrong++;
-
       save();
 
       $("#quizFeedback").innerHTML = `
         <div class="feedback">
-          ${correct ? "آفرین! پاسخ درست است." : "این بار درست نبود."}
-          ${escapeHtml(q.why || "")}
+          ${correct ? "آفرین! پاسخ درست است." : "این بار پاسخ درست نبود."}
+          ${escapeHtml(question.why || "")}
         </div>
       `;
 
@@ -728,10 +809,16 @@ function renderQuiz(title) {
   };
 }
 
-function openModal(html) {
+/* =========================================
+   MODAL
+   ========================================= */
+
+function openModal(content) {
   $("#modalRoot").innerHTML = `
     <div class="modal-backdrop">
-      <div class="modal">${html}</div>
+      <div class="modal">
+        ${content}
+      </div>
     </div>
   `;
 }
@@ -740,42 +827,48 @@ function closeModal() {
   $("#modalRoot").innerHTML = "";
 }
 
-function playGame(id) {
-  activeGame = games.find(g => Number(g.id) === Number(id));
+/* =========================================
+   GAMES
+   ========================================= */
 
-  if (!activeGame) return;
+function playGame(id) {
+  activeGame = games.find(
+    game => Number(game.id) === Number(id)
+  );
+
+  if (!activeGame || !activeGame.questions?.length) {
+    toast("مراحل این بازی در دسترس نیست.");
+    return;
+  }
 
   gameIndex = 0;
   gameScore = 0;
-
-  if (!Array.isArray(activeGame.questions) || !activeGame.questions.length) {
-    toast("مراحل این بازی هنوز تعریف نشده‌اند.");
-    return;
-  }
 
   renderGame();
 }
 
 function renderGame() {
-  const questions = activeGame.questions || [];
-  const q = questions[gameIndex];
+  const questions = activeGame.questions;
+  const question = questions[gameIndex];
 
-  if (!q) {
+  if (!question) {
     closeModal();
 
     state.gamesPlayed++;
 
-    if (gameScore >= 2) {
+    if (gameScore >= Math.ceil(questions.length * 0.6)) {
       award(80, 18, "قهرمان بازی");
     } else {
       award(25, 5);
     }
 
     save();
+
     return;
   }
 
-  const options = q.opts || [];
+  const options = question.opts || question.options || [];
+  const answer = Number(question.a ?? question.answer);
 
   openModal(`
     <div class="modal-head">
@@ -784,17 +877,22 @@ function renderGame() {
           مأموریت ${fa(activeGame.id)} / ${escapeHtml(activeGame.name)}
         </div>
 
-        <b>مرحله ${fa(gameIndex + 1)} از ${fa(questions.length)}</b>
+        <b>
+          مرحله ${fa(gameIndex + 1)}
+          از ${fa(questions.length)}
+        </b>
       </div>
 
       <button class="close" id="modalClose">✕</button>
     </div>
 
-    <div class="question">${escapeHtml(q.q)}</div>
+    <div class="question">
+      ${escapeHtml(question.q)}
+    </div>
 
-    ${options.map((o, i) => `
+    ${options.map((option, i) => `
       <button class="option" data-gameanswer="${i}">
-        ${escapeHtml(o)}
+        ${escapeHtml(option)}
       </button>
     `).join("")}
 
@@ -805,37 +903,37 @@ function renderGame() {
     </button>
 
     <div class="card-foot">
-      قانون: ${escapeHtml(activeGame.rules || "")}
-      · موفقیت: ${escapeHtml(activeGame.success || "")}
+      ${escapeHtml(activeGame.rules || "")}
     </div>
   `);
 
   $("#modalClose").onclick = closeModal;
 
-  $$("[data-gameanswer]").forEach(b => {
-    b.onclick = () => {
+  $$("[data-gameanswer]").forEach(button => {
+    button.onclick = () => {
       if (!$("#gameNext").hidden) return;
 
-      const ok = Number(b.dataset.gameanswer) === Number(q.a);
+      const selected = Number(button.dataset.gameanswer);
+      const correct = selected === answer;
 
-      $$("[data-gameanswer]").forEach(x => {
-        x.disabled = true;
+      $$("[data-gameanswer]").forEach(option => {
+        option.disabled = true;
 
-        if (Number(x.dataset.gameanswer) === Number(q.a)) {
-          x.classList.add("correct");
+        if (Number(option.dataset.gameanswer) === answer) {
+          option.classList.add("correct");
         }
       });
 
-      if (!ok) {
-        b.classList.add("wrong");
+      if (!correct) {
+        button.classList.add("wrong");
       } else {
         gameScore++;
       }
 
       $("#gameFeedback").innerHTML = `
         <div class="feedback">
-          ${ok ? "درست است!" : "پاسخ صحیح مشخص شد."}
-          ${escapeHtml(q.why || "")}
+          ${correct ? "درست است!" : "پاسخ صحیح مشخص شد."}
+          ${escapeHtml(question.why || "")}
         </div>
       `;
 
@@ -849,38 +947,56 @@ function renderGame() {
   };
 }
 
+/* =========================================
+   VIRTUAL LAB
+   ========================================= */
+
 function showLab() {
   page(
     "آزمایشگاه مجازی",
-    "متغیرها را کنترل کن، پیش‌بینی بساز و نتیجه را تفسیر کن.",
+    "متغیرها را کنترل کن و نتیجه را مشاهده کن.",
     `
       <div class="panel lesson-content">
+
         <h2>مدل مدار الکتریکی ساده</h2>
 
         <p>
-          باتری، مقاومت و سیم را در یک مدار ساده در نظر بگیر.
-          این شبیه‌سازی آموزشی از قانون اهم استفاده می‌کند:
-          شدت جریان برابر ولتاژ تقسیم بر مقاومت است.
+          در یک مدار ساده، شدت جریان از تقسیم ولتاژ بر مقاومت
+          به دست می‌آید.
         </p>
 
         <div class="lab-controls">
+
           <label>
             ولتاژ باتری:
             <b id="voltVal">۶</b> ولت
 
-            <input id="volt" type="range" min="1" max="12" value="6">
+            <input
+              id="volt"
+              type="range"
+              min="1"
+              max="12"
+              value="6"
+            >
           </label>
 
           <label>
             مقاومت:
             <b id="resVal">۳</b> اهم
 
-            <input id="res" type="range" min="1" max="12" value="3">
+            <input
+              id="res"
+              type="range"
+              min="1"
+              max="12"
+              value="3"
+            >
           </label>
+
         </div>
 
         <div class="lab-result" id="circuitResult">
-          جریان مدار: ۲ آمپر · لامپ روشن است.
+          جریان مدار: ۲ آمپر
         </div>
 
         <div class="lesson-actions">
@@ -894,77 +1010,103 @@ function showLab() {
         </div>
 
         <div class="info-box">
-          نکتهٔ ایمنی: این فقط مدل مجازی است.
-          برای آزمایش واقعی، از برق شهری استفاده نکنید.
+          این یک مدل آموزشی مجازی است.
+          برای آزمایش واقعی از برق شهری استفاده نکن.
         </div>
+
       </div>
     `
   );
 
-  function calc() {
-    const v = Number($("#volt").value);
-    const r = Number($("#res").value);
+  function calculate() {
+    const voltage = Number($("#volt").value);
+    const resistance = Number($("#res").value);
 
-    $("#voltVal").textContent = fa(v);
-    $("#resVal").textContent = fa(r);
+    $("#voltVal").textContent = fa(voltage);
+    $("#resVal").textContent = fa(resistance);
+
+    const current = voltage / resistance;
 
     $("#circuitResult").textContent =
-      `جریان مدار: ${fa((v / r).toFixed(2))} آمپر. ` +
-      "با افزایش مقاومت و ثابت بودن ولتاژ، جریان کاهش می‌یابد.";
+      `جریان مدار: ${fa(current.toFixed(2))} آمپر`;
   }
 
-  $("#volt").oninput = calc;
-  $("#res").oninput = calc;
+  $("#volt").oninput = calculate;
+  $("#res").oninput = calculate;
 
   $("#simulateCircuit").onclick = () => {
-    calc();
+    calculate();
     award(10, 2);
   };
 
   $("#resetCircuit").onclick = () => {
     $("#volt").value = 6;
     $("#res").value = 3;
-    calc();
+    calculate();
   };
 }
+
+/* =========================================
+   STUDENT PROFILE
+   ========================================= */
 
 function showProfile() {
   page(
     "پروفایل دانش‌آموز",
-    "مسیر رشد علمی و نشان‌های افتخار تو.",
+    "مسیر پیشرفت و نشان‌های افتخار تو.",
     `
       <div class="profile-grid">
+
         <div class="panel lesson-content">
           <div class="avatar">🚀</div>
+
           <h2>کاوشگر تِرا</h2>
 
-          <p>سطح ${fa(state.level)} · ${fa(state.xp)} امتیاز تجربه</p>
+          <p>
+            سطح ${fa(state.level)}
+            · ${fa(state.xp)} امتیاز تجربه
+          </p>
 
           <div class="progress-track">
             <span style="width:${state.xp % 250 / 250 * 100}%"></span>
           </div>
 
-          <p>${fa(state.xp % 250)} از ۲۵۰ XP تا سطح بعدی</p>
+          <p>
+            ${fa(state.xp % 250)} از ۲۵۰ XP تا سطح بعدی
+          </p>
         </div>
 
         <div class="panel lesson-content">
           <h2>آمار یادگیری</h2>
-          <p>فصل‌های تکمیل‌شده: ${fa(Object.keys(state.completed).length)} از ۱۵</p>
+
+          <p>
+            فصل‌های تکمیل‌شده:
+            ${fa(Object.keys(state.completed).length)} از ۱۵
+          </p>
+
           <p>بازی‌های انجام‌شده: ${fa(state.gamesPlayed)}</p>
-          <p>پاسخ درست: ${fa(state.correct)} · نیازمند مرور: ${fa(state.wrong)}</p>
+
+          <p>
+            پاسخ درست: ${fa(state.correct)}
+            · پاسخ نادرست: ${fa(state.wrong)}
+          </p>
+
           <p>سکه‌ها: ${fa(state.coins)}</p>
         </div>
 
         <div class="panel lesson-content" style="grid-column:1/-1">
+
           <h2>نشان‌های افتخار</h2>
 
           <div class="badge-list">
             ${
               state.badges.length
-                ? state.badges.map(b => `
-                    <span class="badge-item">🏅 ${escapeHtml(b)}</span>
+                ? state.badges.map(badge => `
+                    <span class="badge-item">
+                      🏅 ${escapeHtml(badge)}
+                    </span>
                   `).join("")
-                : '<span class="empty">هنوز نشانی نگرفته‌ای؛ اولین مأموریت را کامل کن!</span>'
+                : '<span class="empty">هنوز نشانی نگرفته‌ای.</span>'
             }
           </div>
 
@@ -973,42 +1115,53 @@ function showProfile() {
               بازنشانی پیشرفت
             </button>
           </div>
+
         </div>
+
       </div>
     `
   );
 
   $("#resetProgress").onclick = () => {
     if (confirm("همهٔ پیشرفت محلی پاک شود؟")) {
-      localStorage.removeItem(stateKey);
+      localStorage.removeItem(STORAGE_KEY);
       location.reload();
     }
   };
 }
 
+/* =========================================
+   TERRA ASSISTANT
+   ========================================= */
+
 function showAssistant() {
   page(
     "دستیار هوشمند تِرا",
-    "پرسش علمی خود را بپرس؛ در صورت تنظیم کلید Groq، پاسخ آنلاین دریافت می‌کنی.",
+    "پرسش علمی خود را بنویس و پاسخ دریافت کن.",
     `
       <div class="panel lesson-content">
+
         <div class="chat">
+
           <div id="chatLog" class="chat-log">
             ${
-              (state.history || []).map(m => `
-                <div class="bubble ${m.role === "user" ? "user" : "bot"}">
-                  ${escapeHtml(m.content)}
-                </div>
-              `).join("")
-              ||
-              `<div class="bubble bot">
-                سلام! من تِرا هستم. می‌توانم مفاهیم علوم نهم را ساده توضیح بدهم،
-                مثال بزنم و در حل تمرین راهنمایی‌ات کنم.
-              </div>`
+              state.history.length
+                ? state.history.map(message => `
+                    <div class="bubble ${message.role === "user" ? "user" : "bot"}">
+                      ${escapeHtml(message.content)}
+                    </div>
+                  `).join("")
+                : `
+                  <div class="bubble bot">
+                    سلام! من دستیار علمی تِرا هستم.
+                    می‌توانم مفاهیم علوم نهم را ساده توضیح بدهم.
+                  </div>
+                `
             }
           </div>
 
           <form class="chat-form" id="chatForm">
+
             <input
               class="search"
               id="chatInput"
@@ -1017,44 +1170,55 @@ function showAssistant() {
               required
             >
 
-            <button class="btn primary">ارسال</button>
+            <button class="btn primary" id="chatSend">
+              ارسال
+            </button>
+
           </form>
+
         </div>
 
         <div class="info-box">
-          برای حفظ حریم خصوصی، فقط متنی که در این گفت‌وگو ارسال می‌کنی
-          به سرور فرستاده می‌شود. تاریخچه در همین مرورگر ذخیره می‌شود.
+          تاریخچهٔ گفت‌وگو در مرورگر ذخیره می‌شود.
+          برای پاسخ آنلاین باید کلید Groq در تنظیمات سرور ثبت شده باشد.
         </div>
+
       </div>
     `
   );
 
   $("#chatForm").onsubmit = sendChat;
+
   $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
 }
 
-async function sendChat(e) {
-  e.preventDefault();
+async function sendChat(event) {
+  event.preventDefault();
 
   const input = $("#chatInput");
-  const msg = input.value.trim();
+  const button = $("#chatSend");
+  const log = $("#chatLog");
 
-  if (!msg) return;
+  const message = input.value.trim();
 
-  const previousHistory = state.history.slice(-12);
+  if (!message) return;
 
   state.history.push({
     role: "user",
-    content: msg
+    content: message
   });
 
   state.history = state.history.slice(-20);
-  input.value = "";
 
-  const log = $("#chatLog");
+  input.value = "";
+  input.disabled = true;
+  button.disabled = true;
 
   log.innerHTML += `
-    <div class="bubble user">${escapeHtml(msg)}</div>
+    <div class="bubble user">
+      ${escapeHtml(message)}
+    </div>
+
     <div class="bubble bot" id="typing">
       تِرا در حال فکر کردن است…
     </div>
@@ -1065,28 +1229,40 @@ async function sendChat(e) {
   let answer = "";
 
   try {
+    const history = state.history
+      .slice(0, -1)
+      .filter(item =>
+        item.role === "user" || item.role === "assistant"
+      )
+      .slice(-12);
+
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        message: msg,
-        history: previousHistory
+        message,
+        history
       })
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "service");
+      throw new Error(data.error || "سرویس پاسخ‌گو نیست.");
     }
 
-    answer = data.reply;
+    answer = data.reply || "پاسخی دریافت نشد.";
 
-  } catch (err) {
-    console.error("Chat error:", err);
-    answer = offlineAnswer(msg);
+  } catch (error) {
+    console.error("Terra assistant error:", error);
+
+    answer = offlineAnswer(message);
+
+    if (error.message) {
+      answer += "\n\n(پاسخ آفلاین؛ ارتباط آنلاین برقرار نشد.)";
+    }
   }
 
   $("#typing")?.remove();
@@ -1097,44 +1273,82 @@ async function sendChat(e) {
   });
 
   state.history = state.history.slice(-20);
+
   save();
 
   log.innerHTML += `
-    <div class="bubble bot">${escapeHtml(answer)}</div>
+    <div class="bubble bot">
+      ${escapeHtml(answer)}
+    </div>
   `;
 
   log.scrollTop = log.scrollHeight;
+
+  input.disabled = false;
+  button.disabled = false;
+  input.focus();
 }
 
-function offlineAnswer(q) {
-  const s = q.toLowerCase();
+function offlineAnswer(question) {
+  const text = question.toLowerCase();
 
-  if (s.includes("نیرو") || s.includes("شتاب")) {
-    return "راهنمای آفلاین: نیرو می‌تواند حرکت جسم را تغییر دهد. برای جرم ثابت از رابطهٔ F=ma استفاده می‌کنیم؛ نیرو بر حسب نیوتون، جرم بر حسب کیلوگرم و شتاب بر حسب متر بر مجذور ثانیه است.";
+  if (text.includes("نیرو") || text.includes("شتاب")) {
+    return `
+      نیرو می‌تواند حرکت جسم را تغییر دهد.
+      طبق قانون دوم نیوتون:
+      F = ma
+
+      نیرو برابر جرم ضربدر شتاب است.
+    `;
   }
 
-  if (s.includes("فتوسنتز")) {
-    return "فتوسنتز فرایندی است که در آن گیاه با انرژی نور، آب و کربن‌دی‌اکسید را به مواد آلی تبدیل می‌کند و اکسیژن آزاد می‌شود. کلروفیل انرژی نور را جذب می‌کند.";
+  if (text.includes("فتوسنتز")) {
+    return `
+      فتوسنتز فرایندی است که گیاه با استفاده از انرژی نور،
+      آب و کربن‌دی‌اکسید را به مواد آلی تبدیل می‌کند
+      و اکسیژن آزاد می‌شود.
+    `;
   }
 
-  return "در حال حاضر دستیار آنلاین در دسترس نیست. می‌توانی از درس‌نامه‌ها، واژه‌نامه و آزمون‌های آفلاین آکادمی تِرا استفاده کنی.";
+  if (text.includes("اتم")) {
+    return `
+      اتم کوچک‌ترین واحد یک عنصر است که ویژگی‌های شیمیایی
+      آن عنصر را حفظ می‌کند. اتم از هسته و الکترون‌ها تشکیل شده است.
+    `;
+  }
+
+  if (text.includes("قلب")) {
+    return `
+      قلب اندامی ماهیچه‌ای است که خون را در بدن به گردش درمی‌آورد.
+      دریچه‌های قلب به جریان یک‌طرفهٔ خون کمک می‌کنند.
+    `;
+  }
+
+  return `
+    در حال حاضر پاسخ آنلاین در دسترس نیست.
+    می‌توانی از درس‌نامه‌ها، واژه‌نامه و آزمون‌های آفلاین
+    آکادمی تِرا استفاده کنی.
+  `;
 }
 
-function setView(v) {
-  $$(".nav-link").forEach(b => {
-    b.classList.toggle("active", b.dataset.view === v);
+/* =========================================
+   NAVIGATION
+   ========================================= */
+
+function setView(view) {
+  $$(".nav-link").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.view === view
+    );
   });
 
-  if (v === "home") {
-    $("#app").innerHTML = homeMarkup;
-    bindHome();
-  }
-
-  if (v === "chapters") showChapters();
-  if (v === "games") showGames();
-  if (v === "lab") showLab();
-  if (v === "profile") showProfile();
-  if (v === "assistant") showAssistant();
+  if (view === "home") renderHome();
+  if (view === "chapters") showChapters();
+  if (view === "games") showGames();
+  if (view === "lab") showLab();
+  if (view === "profile") showProfile();
+  if (view === "assistant") showAssistant();
 
   window.scrollTo({
     top: 0,
@@ -1142,108 +1356,116 @@ function setView(v) {
   });
 }
 
-document.addEventListener("click", e => {
-  const view = e.target.closest("[data-view]");
+/* =========================================
+   GLOBAL CLICK EVENTS
+   ========================================= */
 
-  if (view) {
-    e.preventDefault();
-    setView(view.dataset.view);
+document.addEventListener("click", event => {
+  const viewButton = event.target.closest("[data-view]");
+
+  if (viewButton) {
+    event.preventDefault();
+    setView(viewButton.dataset.view);
     return;
   }
 
-  const chapter = e.target.closest("[data-chapter]");
+  const chapterButton = event.target.closest("[data-chapter]");
 
-  if (chapter) {
-    showChapter(Number(chapter.dataset.chapter));
+  if (chapterButton) {
+    showChapter(Number(chapterButton.dataset.chapter));
     return;
   }
 
-  const game = e.target.closest("[data-game]");
+  const gameButton = event.target.closest("[data-game]");
 
-  if (game) {
-    playGame(Number(game.dataset.game));
-    return;
+  if (gameButton) {
+    playGame(Number(gameButton.dataset.game));
   }
 });
 
-document.addEventListener("input", e => {
-  if (e.target.id === "chapterSearch") {
-    $$("#allChapters .chapter-card").forEach(el => {
-      el.hidden = !el.textContent.includes(e.target.value);
+/* =========================================
+   SEARCH
+   ========================================= */
+
+document.addEventListener("input", event => {
+  if (event.target.id === "chapterSearch") {
+    const query = event.target.value.trim().toLowerCase();
+
+    $$("#allChapters .chapter-card").forEach(card => {
+      card.hidden = !card.textContent.toLowerCase().includes(query);
     });
   }
 
-  if (e.target.id === "gameSearch") {
-    $$("#allGames .game-card").forEach(el => {
-      el.hidden = !el.textContent.includes(e.target.value);
+  if (event.target.id === "gameSearch") {
+    const query = event.target.value.trim().toLowerCase();
+
+    $$("#allGames .game-card").forEach(card => {
+      card.hidden = !card.textContent.toLowerCase().includes(query);
     });
   }
 });
 
-const themeToggle = $("#themeToggle");
+/* =========================================
+   THEME AND SOUND
+   ========================================= */
 
-if (themeToggle) {
-  themeToggle.onclick = () => {
-    document.body.classList.toggle("light");
+$("#themeToggle")?.addEventListener("click", () => {
+  document.body.classList.toggle("light");
 
-    state.theme = document.body.classList.contains("light")
-      ? "light"
-      : "dark";
+  state.theme = document.body.classList.contains("light")
+    ? "light"
+    : "dark";
 
-    save();
-  };
-}
+  save();
+});
 
-const soundToggle = $("#soundToggle");
+$("#soundToggle")?.addEventListener("click", () => {
+  state.sound = !state.sound;
+  save();
 
-if (soundToggle) {
-  soundToggle.onclick = () => {
-    state.sound = !state.sound;
-    save();
+  toast(
+    state.sound
+      ? "حالت صدا فعال شد."
+      : "حالت صدا خاموش شد."
+  );
+});
 
-    toast(
-      state.sound
-        ? "صدای رابط فعال شد"
-        : "صدای رابط خاموش شد"
-    );
-  };
-}
+$("#mobileMenu")?.addEventListener("click", () => {
+  const navigation = $(".desktop-nav");
 
-const mobileMenu = $("#mobileMenu");
+  if (!navigation) return;
 
-if (mobileMenu) {
-  mobileMenu.onclick = () => {
-    const nav = $(".desktop-nav");
+  if (navigation.style.display === "flex") {
+    navigation.style.display = "none";
+  } else {
+    navigation.style.cssText = `
+      display:flex;
+      position:absolute;
+      top:68px;
+      right:10px;
+      left:10px;
+      flex-direction:column;
+      padding:12px;
+      background:var(--panel);
+      border:1px solid var(--line);
+      border-radius:14px;
+      z-index:100;
+    `;
+  }
+});
 
-    if (!nav) return;
+/* =========================================
+   LOAD JSON DATA
+   Supports root and /data folder
+   ========================================= */
 
-    if (nav.style.display === "flex") {
-      nav.style.display = "none";
-    } else {
-      nav.style.cssText = `
-        display:flex;
-        position:absolute;
-        top:68px;
-        right:10px;
-        left:10px;
-        flex-direction:column;
-        padding:12px;
-        background:var(--panel);
-        border:1px solid var(--line);
-        border-radius:14px
-      `;
-    }
-  };
-}
-
-/* بارگذاری اطلاعات از ریشه GitHub */
 async function loadJSON(filename) {
   const paths = [
-    `/${filename}`,
-    `/data/${filename}`
+    `/data/${filename}`,
+    `/${filename}`
   ];
 
-  let lastError;
+  let lastError = null;
 
   for (const path of paths) {
     try {
@@ -1252,69 +1474,73 @@ async function loadJSON(filename) {
       });
 
       if (!response.ok) {
-        throw new Error(`${path}: HTTP ${response.status}`);
+        throw new Error(`HTTP ${response.status}: ${path}`);
       }
 
-      const data = await response.json();
-
-      if (!Array.isArray(data)) {
-        throw new Error(`${filename} باید آرایه JSON باشد.`);
-      }
-
-      return data;
+      return await response.json();
 
     } catch (error) {
       lastError = error;
-      console.warn("بارگذاری ناموفق:", path, error);
     }
   }
 
-  throw lastError || new Error(`فایل ${filename} پیدا نشد.`);
+  throw lastError || new Error(`Cannot load ${filename}`);
 }
+
+/* =========================================
+   DAILY STREAK
+   ========================================= */
+
+function updateStreak() {
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (state.lastVisit === today) return;
+
+  const yesterday = new Date(
+    Date.now() - 86400000
+  ).toISOString().slice(0, 10);
+
+  state.streak = state.lastVisit === yesterday
+    ? state.streak + 1
+    : 1;
+
+  state.lastVisit = today;
+
+  save();
+}
+
+/* =========================================
+   INITIALIZATION
+   ========================================= */
 
 async function init() {
   try {
-    const results = await Promise.all([
+    const [chapterData, gameData] = await Promise.all([
       loadJSON("chapters.json"),
       loadJSON("games.json")
     ]);
 
-    chapters = results[0];
-    games = results[1];
-
-    if (chapters.length === 0) {
-      throw new Error("فهرست فصل‌ها خالی است.");
+    if (!Array.isArray(chapterData)) {
+      throw new Error("chapters.json باید آرایه باشد.");
     }
 
-    if (games.length === 0) {
-      throw new Error("فهرست بازی‌ها خالی است.");
+    if (!Array.isArray(gameData)) {
+      throw new Error("games.json باید آرایه باشد.");
     }
 
-    console.log("Terra Academy loaded:", {
-      chapters: chapters.length,
-      games: games.length
-    });
+    chapters = chapterData;
+    games = gameData;
 
   } catch (error) {
-    console.error("Terra loading error:", error);
+    console.error("Terra data loading error:", error);
 
     $("#app").innerHTML = `
       <div class="empty">
-        <h2>بارگذاری اطلاعات با مشکل روبه‌رو شد</h2>
-
-        <p>
-          فایل‌های chapters.json یا games.json پیدا نشدند
-          یا ساختار آن‌ها معتبر نیست.
-        </p>
-
-        <p>${escapeHtml(error.message)}</p>
-
-        <button
-          class="btn primary"
-          onclick="location.reload()"
-        >
-          تلاش دوباره
-        </button>
+        داده‌های آموزشی بارگذاری نشدند.
+        <br>
+        فایل‌های chapters.json و games.json را بررسی کن.
+        <br>
+        سپس صفحه را دوباره بارگذاری کن.
       </div>
     `;
 
@@ -1325,23 +1551,12 @@ async function init() {
     document.body.classList.add("light");
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  updateStreak();
+  updateStats();
+  renderHome();
 
-  if (state.lastVisit !== today) {
-    const yesterday = new Date(
-      Date.now() - 86400000
-    ).toISOString().slice(0, 10);
-
-    state.streak = state.lastVisit === yesterday
-      ? state.streak + 1
-      : 1;
-
-    state.lastVisit = today;
-    save();
-  }
-
-  $("#app").innerHTML = homeMarkup;
-  bindHome();
+  console.log("Terra Academy loaded successfully.");
 }
 
 init();
+
